@@ -1,0 +1,25 @@
+[build-system]
+requires = [
+  "scikit-build-core>=0.9",
+  "pybind11>=2.12",
+]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "brnperm"
+version = "0.1.0"
+description = "High-performance Bayesian relevance networks with pair-specific permutation p-values"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {file = "LICENSE"}
+authors = [
+  {name = "Perkins Lab / University of Ottawa"},
+]
+dependencies = [
+  "numpy>=1.26",
+]
+
+[tool.scikit-build]
+cmake.version = ">=3.20"
+build.verbose = true
+wheel.packages = ["python/brnperm"]
