@@ -22,6 +22,7 @@ add_library(brnperm_core
   src/brnperm/correlation.cpp
   src/brnperm/permutation_test.cpp
   src/brnperm/multiple_testing.cpp
+  src/brnperm/bayesian_grouped.cpp
 )
 
 target_include_directories(brnperm_core
@@ -66,6 +67,8 @@ if(BRNPERM_BUILD_TESTS)
     tests/cpp/test_permutation_test.cpp
     tests/cpp/test_pooled_null.cpp
     tests/cpp/test_performance_kernels.cpp
+    tests/cpp/test_bayesian_grouped.cpp
+    tests/cpp/test_bayesian_permutation_test.cpp
   )
   target_link_libraries(brnperm_tests PRIVATE brnperm_core Catch2::Catch2WithMain)
   add_test(NAME brnperm_tests COMMAND brnperm_tests)

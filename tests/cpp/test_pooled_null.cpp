@@ -88,7 +88,7 @@ TEST_CASE("pooled_null_histogram one-sided matches reference exactly") {
 
   REQUIRE(hist == hist_ref);
 
-  // pooled count equals K * num_edges.
+  // pooled count equals K * num_edges
   std::uint64_t sum = 0ULL;
   for (std::uint32_t b = 0; b < num_bins; ++b) {
     sum += hist[b];

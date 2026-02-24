@@ -18,10 +18,17 @@ __pycache__/
 .venv/
 .env/
 .pytest_cache/
+venv/
+env/
+ENV/
 
-# OS
+# OS / Editor
 .DS_Store
 Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
 
 # Build directories additional
 build-asan/
@@ -41,8 +48,26 @@ compile_commands.json
 *.dylib
 *.dll
 *.exe
+*.exp
+*.pdb
+*.ilk
+*.dSYM/
+
+# Misc/cache
+/plots/
+/python/brnperm/__pycache__/
+/brnperm_py/__pycache__/
+*.png
+/tests/python/__pycache__
 
 
-# Script cache (your repo has scripts/.cache usage)
+# Script cache (repo has scripts/.cache usage)
 scripts/.cache/
 
+# Optional: local datasets / big files
+*.tsv
+*.csv
+*.h5
+*.hdf5
+*.parquet
+data/

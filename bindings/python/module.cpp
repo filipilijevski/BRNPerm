@@ -1,6 +1,7 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/numpy.h>
 
+#include "brnperm/bayesian_grouped.hpp"
 #include "brnperm/correlation.hpp"
 #include "brnperm/deterministic_rng.hpp"
 #include "brnperm/multiple_testing.hpp"
@@ -9,9 +10,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <stdexcept>
-#include <string>
 #include <vector>
 
 #ifdef BRNPERM_HAS_OPENMP
@@ -20,191 +19,10 @@
 
 namespace py = pybind11;
 
-namespace {
-
-bool getenv_string(const char* key, std::string& out) {
-  const char* v = std::getenv(key);
-  if (v && v[0] != '\0') {
-    out.assign(v);
-    return true;
-  }
-  return false;
-}
-
-#ifdef BRNPERM_HAS_OPENMP
-const char* omp_schedule_kind_to_cstr(omp_sched_t kind) noexcept {
-  switch (kind) {
-    case omp_sched_static:
-      return "static";
-    case omp_sched_dynamic:
-      return "dynamic";
-    case omp_sched_guided:
-      return "guided";
-    case omp_sched_auto:
-      return "auto";
-    default:
-      return "unknown";
-  }
-}
-
-const char* omp_proc_bind_to_cstr(omp_proc_bind_t pb) noexcept {
-  switch (pb) {
-    case omp_proc_bind_false:
-      return "false";
-    case omp_proc_bind_true:
-      return "true";
-    case omp_proc_bind_master:
-      return "master";
-    case omp_proc_bind_close:
-      return "close";
-    case omp_proc_bind_spread:
-      return "spread";
-    default:
-      return "unknown";
-  }
-}
-#endif
-
-}  // namespace
-
 PYBIND11_MODULE(_brnperm_ext, m) {
   m.doc() = "brnperm C++ extension module";
 
   m.def("version", []() { return brnperm::version(); });
-
-  m.def(
-      "openmp_info",
-      [](bool verbose) {
-        py::dict d;
-
-        bool compiled = false;
-        int openmp_version = 0;
-
-        int max_threads = 1;
-        int thread_limit = 1;
-        int num_procs = 1;
-        int dynamic = 0;
-        int nested = 0;
-        int max_active_levels = 1;
-        int in_parallel = 0;
-        int num_threads = 1;
-
-        std::string schedule = "n/a";
-        int schedule_modifier = 0;
-        std::string proc_bind = "n/a";
-
-        std::string env_omp_num_threads;
-        std::string env_omp_thread_limit;
-        std::string env_omp_dynamic;
-        std::string env_omp_proc_bind;
-        std::string env_omp_places;
-        std::string env_omp_schedule;
-
-#ifdef _OPENMP
-        openmp_version = static_cast<int>(_OPENMP);
-#endif
-
-#ifdef BRNPERM_HAS_OPENMP
-        compiled = true;
-
-        max_threads = omp_get_max_threads();
-        thread_limit = omp_get_thread_limit();
-        num_procs = omp_get_num_procs();
-        dynamic = omp_get_dynamic();
-        nested = omp_get_nested();
-        max_active_levels = omp_get_max_active_levels();
-        in_parallel = omp_in_parallel();
-        num_threads = omp_get_num_threads();
-
-        omp_sched_t kind;
-        int modifier;
-        omp_get_schedule(&kind, &modifier);
-        schedule = omp_schedule_kind_to_cstr(kind);
-        schedule_modifier = modifier;
-
-        proc_bind = omp_proc_bind_to_cstr(omp_get_proc_bind());
-
-        (void)getenv_string("OMP_NUM_THREADS", env_omp_num_threads);
-        (void)getenv_string("OMP_THREAD_LIMIT", env_omp_thread_limit);
-        (void)getenv_string("OMP_DYNAMIC", env_omp_dynamic);
-        (void)getenv_string("OMP_PROC_BIND", env_omp_proc_bind);
-        (void)getenv_string("OMP_PLACES", env_omp_places);
-        (void)getenv_string("OMP_SCHEDULE", env_omp_schedule);
-#endif
-
-        d["compiled_with_openmp"] = compiled;
-        d["openmp_version"] = openmp_version;
-
-        d["max_threads"] = max_threads;
-        d["thread_limit"] = thread_limit;
-        d["num_procs"] = num_procs;
-        d["dynamic"] = dynamic;
-        d["nested"] = nested;
-        d["max_active_levels"] = max_active_levels;
-        d["in_parallel"] = in_parallel;
-        d["num_threads"] = num_threads;
-
-        d["schedule"] = schedule;
-        d["schedule_modifier"] = schedule_modifier;
-        d["proc_bind"] = proc_bind;
-
-        if (!env_omp_num_threads.empty()) {
-          d["env_OMP_NUM_THREADS"] = env_omp_num_threads;
-        }
-        if (!env_omp_thread_limit.empty()) {
-          d["env_OMP_THREAD_LIMIT"] = env_omp_thread_limit;
-        }
-        if (!env_omp_dynamic.empty()) {
-          d["env_OMP_DYNAMIC"] = env_omp_dynamic;
-        }
-        if (!env_omp_proc_bind.empty()) {
-          d["env_OMP_PROC_BIND"] = env_omp_proc_bind;
-        }
-        if (!env_omp_places.empty()) {
-          d["env_OMP_PLACES"] = env_omp_places;
-        }
-        if (!env_omp_schedule.empty()) {
-          d["env_OMP_SCHEDULE"] = env_omp_schedule;
-        }
-
-        if (verbose) {
-          py::print("OpenMP info");
-          py::print("  compiled_with_openmp:", compiled ? 1 : 0);
-          py::print("  openmp_version:", openmp_version);
-          py::print("  omp_get_num_procs:", num_procs);
-          py::print("  omp_get_max_threads:", max_threads);
-          py::print("  omp_get_thread_limit:", thread_limit);
-          py::print("  omp_get_dynamic:", dynamic);
-          py::print("  omp_get_nested:", nested);
-          py::print("  omp_get_max_active_levels:", max_active_levels);
-          py::print("  omp_in_parallel:", in_parallel);
-          py::print("  omp_get_num_threads:", num_threads);
-          py::print("  omp_get_schedule:", schedule, "modifier:", schedule_modifier);
-          py::print("  omp_get_proc_bind:", proc_bind);
-
-          if (!env_omp_num_threads.empty()) {
-            py::print("  env_OMP_NUM_THREADS:", env_omp_num_threads);
-          }
-          if (!env_omp_thread_limit.empty()) {
-            py::print("  env_OMP_THREAD_LIMIT:", env_omp_thread_limit);
-          }
-          if (!env_omp_dynamic.empty()) {
-            py::print("  env_OMP_DYNAMIC:", env_omp_dynamic);
-          }
-          if (!env_omp_proc_bind.empty()) {
-            py::print("  env_OMP_PROC_BIND:", env_omp_proc_bind);
-          }
-          if (!env_omp_places.empty()) {
-            py::print("  env_OMP_PLACES:", env_omp_places);
-          }
-          if (!env_omp_schedule.empty()) {
-            py::print("  env_OMP_SCHEDULE:", env_omp_schedule);
-          }
-        }
-
-        return d;
-      },
-      py::arg("verbose") = true);
 
   py::enum_<brnperm::TailMode>(m, "TailMode")
       .value("OneSidedPositive", brnperm::TailMode::OneSidedPositive)
@@ -214,191 +32,1005 @@ PYBIND11_MODULE(_brnperm_ext, m) {
       .value("PairwisePvalues", brnperm::NullMode::PairwisePvalues)
       .value("PooledNull", brnperm::NullMode::PooledNull);
 
-  m.def("pearson_corr", [](py::array_t<double, py::array::c_style | py::array::forcecast> x,
-                           py::array_t<double, py::array::c_style | py::array::forcecast> y) {
-    if (x.ndim() != 1 || y.ndim() != 1) {
-      throw std::runtime_error("x and y must be 1D arrays");
-    }
-    if (x.shape(0) != y.shape(0)) {
-      throw std::runtime_error("x and y must have the same length");
-    }
-    const auto n = static_cast<std::size_t>(x.shape(0));
-    return brnperm::pearson_corr(x.data(), y.data(), n);
-  });
+  py::enum_<brnperm::CorrelationMode>(m, "CorrelationMode")
+      .value("Pearson", brnperm::CorrelationMode::Pearson)
+      .value("BayesianFast", brnperm::CorrelationMode::BayesianFast)
+      .value("BayesianExact", brnperm::CorrelationMode::BayesianExact);
+
+  m.def(
+      "pearson_corr",
+      [](py::array_t<double, py::array::c_style | py::array::forcecast> x,
+         py::array_t<double, py::array::c_style | py::array::forcecast> y) {
+        if (x.ndim() != 1 || y.ndim() != 1) {
+          throw std::runtime_error("x and y must be 1D arrays");
+        }
+        if (x.shape(0) != y.shape(0)) {
+          throw std::runtime_error("x and y must have the same length");
+        }
+        const std::size_t n = static_cast<std::size_t>(x.shape(0));
+        return brnperm::pearson_corr(x.data(), y.data(), n);
+      });
 
   m.def("make_permutation", [](std::uint32_t n, std::uint64_t seed) {
-    auto perm = brnperm::make_permutation(n, seed);
-    py::array_t<std::uint32_t> out(n); // Numpy array
+    const auto perm = brnperm::make_permutation(n, seed);
+    py::array_t<std::uint32_t> out(static_cast<py::ssize_t>(n));
     auto r = out.mutable_unchecked<1>();
     for (std::uint32_t i = 0; i < n; ++i) {
-      r(i) = perm[i];
+      r(static_cast<py::ssize_t>(i)) = perm[i];
     }
     return out;
   });
 
-  m.def("center_and_normalize_rows",
-        [](py::array_t<double, py::array::c_style | py::array::forcecast> x) {
-          if (x.ndim() != 2) {
-            throw std::runtime_error("x must be a 2D array (rows x cols)");
+  m.def(
+      "center_and_normalize_rows",
+      [](py::array_t<double, py::array::c_style | py::array::forcecast> x) {
+        if (x.ndim() != 2) {
+          throw std::runtime_error("x must be a 2D array (rows x cols)");
+        }
+        const std::size_t rows = static_cast<std::size_t>(x.shape(0));
+        const std::size_t cols = static_cast<std::size_t>(x.shape(1));
+
+        py::array_t<double> out(
+            {static_cast<py::ssize_t>(rows), static_cast<py::ssize_t>(cols)});
+
+        brnperm::center_and_normalize_rows(x.data(), rows, cols, out.mutable_data());
+        return out;
+      });
+
+  m.def(
+      "permutation_test_pearson_candidates",
+      [](py::array_t<double, py::array::c_style | py::array::forcecast> Z,
+         py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> edges_i,
+         py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> edges_j,
+         std::uint32_t K,
+         std::uint64_t seed,
+         brnperm::TailMode tail_mode) {
+        if (Z.ndim() != 2) {
+          throw std::runtime_error("Z must be a 2D array (rows x cols)");
+        }
+        if (edges_i.ndim() != 1 || edges_j.ndim() != 1) {
+          throw std::runtime_error("edges_i and edges_j must be 1D arrays");
+        }
+        if (edges_i.shape(0) != edges_j.shape(0)) {
+          throw std::runtime_error("edges_i and edges_j must have the same length");
+        }
+
+        const std::size_t rows = static_cast<std::size_t>(Z.shape(0));
+        const std::size_t cols = static_cast<std::size_t>(Z.shape(1));
+        const std::size_t num_edges = static_cast<std::size_t>(edges_i.shape(0));
+
+        const std::uint32_t* ei = edges_i.data();
+        const std::uint32_t* ej = edges_j.data();
+        for (std::size_t e = 0; e < num_edges; ++e) {
+          if (static_cast<std::size_t>(ei[e]) >= rows ||
+              static_cast<std::size_t>(ej[e]) >= rows) {
+            throw std::runtime_error("edge index out of range for Z rows");
           }
-          const std::size_t rows = static_cast<std::size_t>(x.shape(0));
-          const std::size_t cols = static_cast<std::size_t>(x.shape(1));
+        }
 
-          py::array_t<double> out({static_cast<py::ssize_t>(rows),
-                                  static_cast<py::ssize_t>(cols)});
+        py::array_t<double> out_r_obs(static_cast<py::ssize_t>(num_edges));
+        py::array_t<std::uint32_t> out_exceed(static_cast<py::ssize_t>(num_edges));
+        py::array_t<double> out_p_values(static_cast<py::ssize_t>(num_edges));
 
-          brnperm::center_and_normalize_rows(x.data(), rows, cols, out.mutable_data());
-          return out;
-        });
+        std::vector<std::uint32_t> perm(cols);
 
-  m.def("permutation_test_pearson_candidates",
-        [](py::array_t<double, py::array::c_style | py::array::forcecast> Z,
-           py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> edges_i,
-           py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> edges_j,
-           std::uint32_t K,
-           std::uint64_t seed,
-           brnperm::TailMode tail_mode) {
-          if (Z.ndim() != 2) {
-            throw std::runtime_error("Z must be a 2D array (rows x cols)");
+        brnperm::permutation_test_pearson_candidates_into(
+            Z.data(), rows, cols,
+            edges_i.data(), edges_j.data(), num_edges,
+            K, seed, tail_mode,
+            perm.data(),
+            out_r_obs.mutable_data(),
+            out_exceed.mutable_data(),
+            out_p_values.mutable_data());
+
+        return py::make_tuple(out_r_obs, out_exceed, out_p_values);
+      });
+
+  m.def(
+      "pooled_null_histogram_pearson_candidates",
+      [](py::array_t<double, py::array::c_style | py::array::forcecast> Z,
+         py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> edges_i,
+         py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> edges_j,
+         std::uint32_t K,
+         std::uint64_t seed,
+         brnperm::TailMode tail_mode,
+         std::uint32_t num_bins) {
+        if (num_bins == 0) {
+          throw std::runtime_error("num_bins must be > 0");
+        }
+        if (Z.ndim() != 2) {
+          throw std::runtime_error("Z must be a 2D array (rows x cols)");
+        }
+        if (edges_i.ndim() != 1 || edges_j.ndim() != 1) {
+          throw std::runtime_error("edges_i and edges_j must be 1D arrays");
+        }
+        if (edges_i.shape(0) != edges_j.shape(0)) {
+          throw std::runtime_error("edges_i and edges_j must have the same length");
+        }
+
+        const std::size_t rows = static_cast<std::size_t>(Z.shape(0));
+        const std::size_t cols = static_cast<std::size_t>(Z.shape(1));
+        const std::size_t num_edges = static_cast<std::size_t>(edges_i.shape(0));
+
+        const std::uint32_t* ei = edges_i.data();
+        const std::uint32_t* ej = edges_j.data();
+        for (std::size_t e = 0; e < num_edges; ++e) {
+          if (static_cast<std::size_t>(ei[e]) >= rows ||
+              static_cast<std::size_t>(ej[e]) >= rows) {
+            throw std::runtime_error("edge index out of range for Z rows");
           }
-          if (edges_i.ndim() != 1 || edges_j.ndim() != 1) {
-            throw std::runtime_error("edges_i and edges_j must be 1D arrays");
+        }
+
+        py::array_t<double> out_r_obs(static_cast<py::ssize_t>(num_edges));
+        py::array_t<std::uint64_t> out_hist(static_cast<py::ssize_t>(num_bins));
+
+        std::vector<std::uint32_t> perm(cols);
+
+        const std::size_t thread_len =
+            brnperm::pooled_null_histogram_thread_buf_len(num_bins);
+        std::vector<std::uint64_t> hist_thread(thread_len, 0ULL);
+
+        brnperm::pooled_null_histogram_pearson_candidates_into(
+            Z.data(), rows, cols,
+            edges_i.data(), edges_j.data(), num_edges,
+            K, seed, tail_mode,
+            perm.data(),
+            num_bins,
+            hist_thread.data(),
+            out_hist.mutable_data(),
+            out_r_obs.mutable_data());
+
+        return py::make_tuple(out_r_obs, out_hist);
+      },
+      py::arg("Z"),
+      py::arg("edges_i"),
+      py::arg("edges_j"),
+      py::arg("K"),
+      py::arg("seed"),
+      py::arg("tail_mode"),
+      py::arg("num_bins") = 2001);
+
+  m.def(
+      "fdr_curve_from_pooled_null_histogram",
+      [](py::array_t<double, py::array::c_style | py::array::forcecast> r_obs,
+         py::array_t<std::uint64_t, py::array::c_style | py::array::forcecast> hist_counts,
+         std::uint32_t K,
+         brnperm::TailMode tail_mode,
+         py::array_t<double, py::array::c_style | py::array::forcecast> thresholds) {
+        if (r_obs.ndim() != 1) {
+          throw std::runtime_error("r_obs must be a 1D array");
+        }
+        if (hist_counts.ndim() != 1) {
+          throw std::runtime_error("hist_counts must be a 1D array");
+        }
+        if (thresholds.ndim() != 1) {
+          throw std::runtime_error("thresholds must be a 1D array");
+        }
+
+        const std::size_t num_edges = static_cast<std::size_t>(r_obs.shape(0));
+        const std::uint32_t num_bins = static_cast<std::uint32_t>(hist_counts.shape(0));
+        const std::size_t num_thresholds = static_cast<std::size_t>(thresholds.shape(0));
+
+        py::array_t<std::uint64_t> out_N(static_cast<py::ssize_t>(num_thresholds));
+        py::array_t<double> out_FP(static_cast<py::ssize_t>(num_thresholds));
+        py::array_t<double> out_TP(static_cast<py::ssize_t>(num_thresholds));
+        py::array_t<double> out_FDR(static_cast<py::ssize_t>(num_thresholds));
+
+        std::vector<std::uint64_t> tail_sums(num_bins, 0ULL);
+        brnperm::histogram_tail_sums_into(hist_counts.data(), num_bins, tail_sums.data());
+
+        brnperm::fdr_curve_from_pooled_null_tail_sums_into(
+            r_obs.data(), num_edges,
+            tail_mode,
+            tail_sums.data(), num_bins, K,
+            thresholds.data(), num_thresholds,
+            out_N.mutable_data(),
+            out_FP.mutable_data(),
+            out_TP.mutable_data(),
+            out_FDR.mutable_data());
+
+        return py::make_tuple(out_N, out_FP, out_TP, out_FDR);
+      });
+
+  // ---------------------------------------------------------------------------
+  // Bayesian grouped preprocessing + Bayesian correlation
+  // ---------------------------------------------------------------------------
+
+  m.def(
+      "bayesian_grouped_preprocess",
+      [](py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> counts,
+         py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> group_offsets,
+         py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> group_samples,
+         py::object totals_obj,
+         double prior_mass) {
+        if (counts.ndim() != 2) {
+          throw std::runtime_error("counts must be a 2D array (rows x samples)");
+        }
+        if (group_offsets.ndim() != 1) {
+          throw std::runtime_error("group_offsets must be a 1D uint32 array");
+        }
+        if (group_samples.ndim() != 1) {
+          throw std::runtime_error("group_samples must be a 1D uint32 array");
+        }
+        if (prior_mass <= 0.0) {
+          throw std::runtime_error("prior_mass must be > 0");
+        }
+
+        const std::size_t rows = static_cast<std::size_t>(counts.shape(0));
+        const std::size_t cols = static_cast<std::size_t>(counts.shape(1));
+
+        if (rows == 0 || cols == 0) {
+          throw std::runtime_error("counts must have non-zero shape");
+        }
+
+        const std::size_t off_len = static_cast<std::size_t>(group_offsets.shape(0));
+        if (off_len < 2) {
+          throw std::runtime_error("group_offsets must have length >= 2 (num_groups + 1)");
+        }
+        const std::size_t num_groups = off_len - 1;
+
+        const std::size_t samples_len = static_cast<std::size_t>(group_samples.shape(0));
+
+        // Validate offsets: non-decreasing and last offset == len(group_samples)
+        const std::uint32_t* offs = group_offsets.data();
+        std::uint32_t prev = offs[0];
+        if (prev != 0U) {
+          throw std::runtime_error("group_offsets[0] must be 0");
+        }
+        for (std::size_t k = 1; k < off_len; ++k) {
+          const std::uint32_t cur = offs[k];
+          if (cur < prev) {
+            throw std::runtime_error("group_offsets must be non-decreasing");
           }
-          if (edges_i.shape(0) != edges_j.shape(0)) {
-            throw std::runtime_error("edges_i and edges_j must have the same length");
+          prev = cur;
+        }
+        const std::size_t last = static_cast<std::size_t>(offs[num_groups]);
+        if (last != samples_len) {
+          throw std::runtime_error("group_offsets[last] must equal len(group_samples)");
+        }
+
+        // Validate sample indices are in range [0, cols)
+        const std::uint32_t* gs = group_samples.data();
+        for (std::size_t t = 0; t < samples_len; ++t) {
+          const std::size_t s = static_cast<std::size_t>(gs[t]);
+          if (s >= cols) {
+            throw std::runtime_error("group_samples contains an index out of range for counts columns");
           }
+        }
 
-          const std::size_t rows = static_cast<std::size_t>(Z.shape(0));
-          const std::size_t cols = static_cast<std::size_t>(Z.shape(1));
-          const std::size_t num_edges = static_cast<std::size_t>(edges_i.shape(0));
-
-          const std::uint32_t* ei = edges_i.data();
-          const std::uint32_t* ej = edges_j.data();
-          for (std::size_t e = 0; e < num_edges; ++e) {
-            if (static_cast<std::size_t>(ei[e]) >= rows ||
-                static_cast<std::size_t>(ej[e]) >= rows) {
-              throw std::runtime_error("edge index out of range for Z rows");
-            }
+        // Totals: optional
+        // If None then compute totals from counts
+        py::array_t<std::uint64_t> totals_arr;
+        if (totals_obj.is_none()) {
+          totals_arr = py::array_t<std::uint64_t>(static_cast<py::ssize_t>(cols));
+          brnperm::compute_sample_totals_into(
+              counts.data(), rows, cols, totals_arr.mutable_data());
+        } else {
+          totals_arr = totals_obj.cast<py::array_t<std::uint64_t, py::array::c_style | py::array::forcecast>>();
+          if (totals_arr.ndim() != 1) {
+            throw std::runtime_error("totals must be a 1D uint64 array");
           }
-
-          py::array_t<double> out_r_obs(static_cast<py::ssize_t>(num_edges));
-          py::array_t<std::uint32_t> out_exceed(static_cast<py::ssize_t>(num_edges));
-          py::array_t<double> out_p_values(static_cast<py::ssize_t>(num_edges));
-
-          std::vector<std::uint32_t> perm(cols);
-
-          brnperm::permutation_test_pearson_candidates_into(
-              Z.data(), rows, cols,
-              edges_i.data(), edges_j.data(), num_edges,
-              K, seed, tail_mode,
-              perm.data(),
-              out_r_obs.mutable_data(),
-              out_exceed.mutable_data(),
-              out_p_values.mutable_data());
-
-          return py::make_tuple(out_r_obs, out_exceed, out_p_values);
-        });
-
-  m.def("pooled_null_histogram_pearson_candidates",
-        [](py::array_t<double, py::array::c_style | py::array::forcecast> Z,
-           py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> edges_i,
-           py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> edges_j,
-           std::uint32_t K,
-           std::uint64_t seed,
-           brnperm::TailMode tail_mode,
-           std::uint32_t num_bins) {
-          if (num_bins == 0) {
-            throw std::runtime_error("num_bins must be > 0");
+          if (static_cast<std::size_t>(totals_arr.shape(0)) != cols) {
+            throw std::runtime_error("totals length must match counts.shape[1]");
           }
-          if (Z.ndim() != 2) {
-            throw std::runtime_error("Z must be a 2D array (rows x cols)");
+        }
+
+        py::array_t<double> out_Eu(
+            {static_cast<py::ssize_t>(rows), static_cast<py::ssize_t>(num_groups)});
+        py::array_t<double> out_varu(
+            {static_cast<py::ssize_t>(rows), static_cast<py::ssize_t>(num_groups)});
+
+        py::array_t<double> out_mean_Eu(static_cast<py::ssize_t>(rows));
+        py::array_t<double> out_var_g_Eu(static_cast<py::ssize_t>(rows));
+        py::array_t<double> out_Eg_varu(static_cast<py::ssize_t>(rows));
+        py::array_t<double> out_var_gu(static_cast<py::ssize_t>(rows));
+
+        std::vector<double> scratch(brnperm::bayesian_grouped_scratch_len(cols), 0.0);
+
+        brnperm::bayesian_grouped_preprocess_into(
+            counts.data(), rows, cols,
+            totals_arr.data(),
+            group_offsets.data(), num_groups, group_samples.data(),
+            prior_mass,
+            scratch.data(),
+            out_Eu.mutable_data(),
+            out_varu.mutable_data(),
+            out_mean_Eu.mutable_data(),
+            out_var_g_Eu.mutable_data(),
+            out_Eg_varu.mutable_data(),
+            out_var_gu.mutable_data());
+
+        return py::make_tuple(out_Eu, out_varu, out_mean_Eu, out_var_g_Eu, out_Eg_varu, out_var_gu);
+      },
+      py::arg("counts"),
+      py::arg("group_offsets"),
+      py::arg("group_samples"),
+      py::arg("totals") = py::none(),
+      py::arg("prior_mass") = 1.0);
+
+  m.def(
+      "bayesian_corr_candidates_fast",
+      [](py::array_t<double, py::array::c_style | py::array::forcecast> Eu,
+         py::array_t<double, py::array::c_style | py::array::forcecast> mean_Eu,
+         py::array_t<double, py::array::c_style | py::array::forcecast> var_gu,
+         py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> edges_i,
+         py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> edges_j) {
+        if (Eu.ndim() != 2) {
+          throw std::runtime_error("Eu must be a 2D float64 array (rows x groups)");
+        }
+        if (mean_Eu.ndim() != 1 || var_gu.ndim() != 1) {
+          throw std::runtime_error("mean_Eu and var_gu must be 1D float64 arrays");
+        }
+        if (edges_i.ndim() != 1 || edges_j.ndim() != 1) {
+          throw std::runtime_error("edges_i and edges_j must be 1D uint32 arrays");
+        }
+        if (edges_i.shape(0) != edges_j.shape(0)) {
+          throw std::runtime_error("edges_i and edges_j must have the same length");
+        }
+
+        const std::size_t rows = static_cast<std::size_t>(Eu.shape(0));
+        const std::size_t groups = static_cast<std::size_t>(Eu.shape(1));
+        const std::size_t num_edges = static_cast<std::size_t>(edges_i.shape(0));
+
+        if (static_cast<std::size_t>(mean_Eu.shape(0)) != rows ||
+            static_cast<std::size_t>(var_gu.shape(0)) != rows) {
+          throw std::runtime_error("mean_Eu and var_gu must have length equal to Eu.shape[0]");
+        }
+
+        const std::uint32_t* ei = edges_i.data();
+        const std::uint32_t* ej = edges_j.data();
+        for (std::size_t e = 0; e < num_edges; ++e) {
+          if (static_cast<std::size_t>(ei[e]) >= rows ||
+              static_cast<std::size_t>(ej[e]) >= rows) {
+            throw std::runtime_error("edge index out of range for Eu rows");
           }
-          if (edges_i.ndim() != 1 || edges_j.ndim() != 1) {
-            throw std::runtime_error("edges_i and edges_j must be 1D arrays");
+        }
+
+        py::array_t<double> out_r(static_cast<py::ssize_t>(num_edges));
+
+        brnperm::bayesian_corr_candidates_fast_into(
+            Eu.data(), mean_Eu.data(), var_gu.data(),
+            rows, groups,
+            edges_i.data(), edges_j.data(), num_edges,
+            out_r.mutable_data());
+
+        return out_r;
+      });
+
+  m.def(
+      "bayesian_corr_candidates_exact",
+      [](py::array_t<double, py::array::c_style | py::array::forcecast> Eu,
+         py::array_t<double, py::array::c_style | py::array::forcecast> mean_Eu,
+         py::array_t<double, py::array::c_style | py::array::forcecast> var_gu,
+         py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> counts,
+         py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> group_offsets,
+         py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> group_samples,
+         py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> edges_i,
+         py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> edges_j,
+         py::object totals_obj,
+         double prior_mass) {
+        if (Eu.ndim() != 2) {
+          throw std::runtime_error("Eu must be a 2D float64 array (rows x groups)");
+        }
+        if (mean_Eu.ndim() != 1 || var_gu.ndim() != 1) {
+          throw std::runtime_error("mean_Eu and var_gu must be 1D float64 arrays");
+        }
+        if (counts.ndim() != 2) {
+          throw std::runtime_error("counts must be a 2D uint32 array (rows x samples)");
+        }
+        if (group_offsets.ndim() != 1 || group_samples.ndim() != 1) {
+          throw std::runtime_error("group_offsets and group_samples must be 1D uint32 arrays");
+        }
+        if (edges_i.ndim() != 1 || edges_j.ndim() != 1) {
+          throw std::runtime_error("edges_i and edges_j must be 1D uint32 arrays");
+        }
+        if (edges_i.shape(0) != edges_j.shape(0)) {
+          throw std::runtime_error("edges_i and edges_j must have the same length");
+        }
+        if (prior_mass <= 0.0) {
+          throw std::runtime_error("prior_mass must be > 0");
+        }
+
+        const std::size_t rows = static_cast<std::size_t>(counts.shape(0));
+        const std::size_t cols = static_cast<std::size_t>(counts.shape(1));
+
+        if (static_cast<std::size_t>(Eu.shape(0)) != rows) {
+          throw std::runtime_error("Eu.shape[0] must match counts.shape[0]");
+        }
+        if (static_cast<std::size_t>(mean_Eu.shape(0)) != rows ||
+            static_cast<std::size_t>(var_gu.shape(0)) != rows) {
+          throw std::runtime_error("mean_Eu and var_gu must have length equal to counts.shape[0]");
+        }
+
+        const std::size_t off_len = static_cast<std::size_t>(group_offsets.shape(0));
+        if (off_len < 2) {
+          throw std::runtime_error("group_offsets must have length >= 2 (num_groups + 1)");
+        }
+        const std::size_t num_groups = off_len - 1;
+
+        const std::size_t Eu_groups = static_cast<std::size_t>(Eu.shape(1));
+        if (Eu_groups != num_groups) {
+          throw std::runtime_error("Eu.shape[1] must match (len(group_offsets) - 1)");
+        }
+
+        const std::size_t samples_len = static_cast<std::size_t>(group_samples.shape(0));
+
+        const std::uint32_t* offs = group_offsets.data();
+        if (offs[0] != 0U) {
+          throw std::runtime_error("group_offsets[0] must be 0");
+        }
+        for (std::size_t k = 1; k < off_len; ++k) {
+          if (offs[k] < offs[k - 1]) {
+            throw std::runtime_error("group_offsets must be non-decreasing");
           }
-          if (edges_i.shape(0) != edges_j.shape(0)) {
-            throw std::runtime_error("edges_i and edges_j must have the same length");
+        }
+        const std::size_t last = static_cast<std::size_t>(offs[num_groups]);
+        if (last != samples_len) {
+          throw std::runtime_error("group_offsets[last] must equal len(group_samples)");
+        }
+
+        const std::uint32_t* gs = group_samples.data();
+        for (std::size_t t = 0; t < samples_len; ++t) {
+          const std::size_t s = static_cast<std::size_t>(gs[t]);
+          if (s >= cols) {
+            throw std::runtime_error("group_samples contains an index out of range for counts columns");
           }
+        }
 
-          const std::size_t rows = static_cast<std::size_t>(Z.shape(0));
-          const std::size_t cols = static_cast<std::size_t>(Z.shape(1));
-          const std::size_t num_edges = static_cast<std::size_t>(edges_i.shape(0));
-
-          const std::uint32_t* ei = edges_i.data();
-          const std::uint32_t* ej = edges_j.data();
-          for (std::size_t e = 0; e < num_edges; ++e) {
-            if (static_cast<std::size_t>(ei[e]) >= rows ||
-                static_cast<std::size_t>(ej[e]) >= rows) {
-              throw std::runtime_error("edge index out of range for Z rows");
-            }
+        const std::size_t num_edges = static_cast<std::size_t>(edges_i.shape(0));
+        const std::uint32_t* ei = edges_i.data();
+        const std::uint32_t* ej = edges_j.data();
+        for (std::size_t e = 0; e < num_edges; ++e) {
+          if (static_cast<std::size_t>(ei[e]) >= rows ||
+              static_cast<std::size_t>(ej[e]) >= rows) {
+            throw std::runtime_error("edge index out of range for counts rows");
           }
+        }
 
-          py::array_t<double> out_r_obs(static_cast<py::ssize_t>(num_edges));
-          py::array_t<std::uint64_t> out_hist(static_cast<py::ssize_t>(num_bins));
-
-          std::vector<std::uint32_t> perm(cols);
-
-          const std::size_t thread_len = brnperm::pooled_null_histogram_thread_buf_len(num_bins);
-          std::vector<std::uint64_t> hist_thread(thread_len, 0ULL);
-
-          brnperm::pooled_null_histogram_pearson_candidates_into(
-              Z.data(), rows, cols,
-              edges_i.data(), edges_j.data(), num_edges,
-              K, seed, tail_mode,
-              perm.data(),
-              num_bins,
-              hist_thread.data(),
-              out_hist.mutable_data(),
-              out_r_obs.mutable_data());
-
-          return py::make_tuple(out_r_obs, out_hist);
-        },
-        py::arg("Z"),
-        py::arg("edges_i"),
-        py::arg("edges_j"),
-        py::arg("K"),
-        py::arg("seed"),
-        py::arg("tail_mode"),
-        py::arg("num_bins") = 2001);
-
-  m.def("fdr_curve_from_pooled_null_histogram",
-        [](py::array_t<double, py::array::c_style | py::array::forcecast> r_obs,
-           py::array_t<std::uint64_t, py::array::c_style | py::array::forcecast> hist_counts,
-           std::uint32_t K,
-           brnperm::TailMode tail_mode,
-           py::array_t<double, py::array::c_style | py::array::forcecast> thresholds) {
-          if (r_obs.ndim() != 1) {
-            throw std::runtime_error("r_obs must be a 1D array");
+        // Totals: optional
+        // If None compute totals from counts
+        py::array_t<std::uint64_t> totals_arr;
+        if (totals_obj.is_none()) {
+          totals_arr = py::array_t<std::uint64_t>(static_cast<py::ssize_t>(cols));
+          brnperm::compute_sample_totals_into(
+              counts.data(), rows, cols, totals_arr.mutable_data());
+        } else {
+          totals_arr = totals_obj.cast<py::array_t<std::uint64_t, py::array::c_style | py::array::forcecast>>();
+          if (totals_arr.ndim() != 1) {
+            throw std::runtime_error("totals must be a 1D uint64 array");
           }
-          if (hist_counts.ndim() != 1) {
-            throw std::runtime_error("hist_counts must be a 1D array");
+          if (static_cast<std::size_t>(totals_arr.shape(0)) != cols) {
+            throw std::runtime_error("totals length must match counts.shape[1]");
           }
-          if (thresholds.ndim() != 1) {
-            throw std::runtime_error("thresholds must be a 1D array");
+        }
+
+        std::vector<double> scratch(brnperm::bayesian_grouped_scratch_len(cols), 0.0);
+
+        py::array_t<double> out_r(static_cast<py::ssize_t>(num_edges));
+
+        brnperm::bayesian_corr_candidates_exact_into(
+            Eu.data(), mean_Eu.data(), var_gu.data(),
+            counts.data(), rows, cols,
+            totals_arr.data(),
+            group_offsets.data(), num_groups, group_samples.data(),
+            prior_mass,
+            scratch.data(),
+            edges_i.data(), edges_j.data(), num_edges,
+            out_r.mutable_data());
+
+        return out_r;
+      },
+      py::arg("Eu"),
+      py::arg("mean_Eu"),
+      py::arg("var_gu"),
+      py::arg("counts"),
+      py::arg("group_offsets"),
+      py::arg("group_samples"),
+      py::arg("edges_i"),
+      py::arg("edges_j"),
+      py::arg("totals") = py::none(),
+      py::arg("prior_mass") = 1.0);
+
+  // ---------------------------------------------------------------------------
+  // Bayesian permutation testing (fast + exact)
+  // ---------------------------------------------------------------------------
+
+  m.def(
+      "permutation_test_bayesian_candidates_fast",
+      [](py::array_t<double, py::array::c_style | py::array::forcecast> Eu,
+         py::array_t<double, py::array::c_style | py::array::forcecast> mean_Eu,
+         py::array_t<double, py::array::c_style | py::array::forcecast> var_gu,
+         py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> edges_i,
+         py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> edges_j,
+         std::uint32_t K,
+         std::uint64_t seed,
+         brnperm::TailMode tail_mode) {
+        if (Eu.ndim() != 2) {
+          throw std::runtime_error("Eu must be a 2D float64 array (rows x groups)");
+        }
+        if (mean_Eu.ndim() != 1 || var_gu.ndim() != 1) {
+          throw std::runtime_error("mean_Eu and var_gu must be 1D float64 arrays");
+        }
+        if (edges_i.ndim() != 1 || edges_j.ndim() != 1) {
+          throw std::runtime_error("edges_i and edges_j must be 1D uint32 arrays");
+        }
+        if (edges_i.shape(0) != edges_j.shape(0)) {
+          throw std::runtime_error("edges_i and edges_j must have the same length");
+        }
+
+        const std::size_t rows = static_cast<std::size_t>(Eu.shape(0));
+        const std::size_t groups = static_cast<std::size_t>(Eu.shape(1));
+        const std::size_t num_edges = static_cast<std::size_t>(edges_i.shape(0));
+
+        if (rows == 0 || groups == 0) {
+          throw std::runtime_error("Eu must have non-zero shape");
+        }
+        if (static_cast<std::size_t>(mean_Eu.shape(0)) != rows ||
+            static_cast<std::size_t>(var_gu.shape(0)) != rows) {
+          throw std::runtime_error("mean_Eu and var_gu must have length equal to Eu.shape[0]");
+        }
+
+        const std::uint32_t* ei = edges_i.data();
+        const std::uint32_t* ej = edges_j.data();
+        for (std::size_t e = 0; e < num_edges; ++e) {
+          if (static_cast<std::size_t>(ei[e]) >= rows ||
+              static_cast<std::size_t>(ej[e]) >= rows) {
+            throw std::runtime_error("edge index out of range for Eu rows");
           }
+        }
 
-          const std::size_t num_edges = static_cast<std::size_t>(r_obs.shape(0));
-          const std::uint32_t num_bins = static_cast<std::uint32_t>(hist_counts.shape(0));
-          const std::size_t num_thresholds = static_cast<std::size_t>(thresholds.shape(0));
+        py::array_t<double> out_r_obs(static_cast<py::ssize_t>(num_edges));
+        py::array_t<std::uint32_t> out_exceed(static_cast<py::ssize_t>(num_edges));
+        py::array_t<double> out_p_values(static_cast<py::ssize_t>(num_edges));
 
-          py::array_t<std::uint64_t> out_N(static_cast<py::ssize_t>(num_thresholds));
-          py::array_t<double> out_FP(static_cast<py::ssize_t>(num_thresholds));
-          py::array_t<double> out_TP(static_cast<py::ssize_t>(num_thresholds));
-          py::array_t<double> out_FDR(static_cast<py::ssize_t>(num_thresholds));
+        std::vector<std::uint32_t> perm(groups);
+        std::vector<double> denom_inv(num_edges, 0.0);
 
-          std::vector<std::uint64_t> tail_sums(num_bins, 0ULL);
-          brnperm::histogram_tail_sums_into(hist_counts.data(), num_bins, tail_sums.data());
+        brnperm::permutation_test_bayesian_candidates_fast_into(
+            Eu.data(), mean_Eu.data(), var_gu.data(),
+            rows, groups,
+            edges_i.data(), edges_j.data(), num_edges,
+            K, seed, tail_mode,
+            perm.data(),
+            denom_inv.data(),
+            out_r_obs.mutable_data(),
+            out_exceed.mutable_data(),
+            out_p_values.mutable_data());
 
-          brnperm::fdr_curve_from_pooled_null_tail_sums_into(
-              r_obs.data(), num_edges,
-              tail_mode,
-              tail_sums.data(), num_bins, K,
-              thresholds.data(), num_thresholds,
-              out_N.mutable_data(),
-              out_FP.mutable_data(),
-              out_TP.mutable_data(),
-              out_FDR.mutable_data());
+        return py::make_tuple(out_r_obs, out_exceed, out_p_values);
+      });
 
-          return py::make_tuple(out_N, out_FP, out_TP, out_FDR);
-        });
+  m.def(
+      "pooled_null_histogram_bayesian_candidates_fast",
+      [](py::array_t<double, py::array::c_style | py::array::forcecast> Eu,
+         py::array_t<double, py::array::c_style | py::array::forcecast> mean_Eu,
+         py::array_t<double, py::array::c_style | py::array::forcecast> var_gu,
+         py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> edges_i,
+         py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> edges_j,
+         std::uint32_t K,
+         std::uint64_t seed,
+         brnperm::TailMode tail_mode,
+         std::uint32_t num_bins) {
+        if (num_bins == 0) {
+          throw std::runtime_error("num_bins must be > 0");
+        }
+        if (Eu.ndim() != 2) {
+          throw std::runtime_error("Eu must be a 2D float64 array (rows x groups)");
+        }
+        if (mean_Eu.ndim() != 1 || var_gu.ndim() != 1) {
+          throw std::runtime_error("mean_Eu and var_gu must be 1D float64 arrays");
+        }
+        if (edges_i.ndim() != 1 || edges_j.ndim() != 1) {
+          throw std::runtime_error("edges_i and edges_j must be 1D uint32 arrays");
+        }
+        if (edges_i.shape(0) != edges_j.shape(0)) {
+          throw std::runtime_error("edges_i and edges_j must have the same length");
+        }
+
+        const std::size_t rows = static_cast<std::size_t>(Eu.shape(0));
+        const std::size_t groups = static_cast<std::size_t>(Eu.shape(1));
+        const std::size_t num_edges = static_cast<std::size_t>(edges_i.shape(0));
+
+        if (rows == 0 || groups == 0) {
+          throw std::runtime_error("Eu must have non-zero shape");
+        }
+        if (static_cast<std::size_t>(mean_Eu.shape(0)) != rows ||
+            static_cast<std::size_t>(var_gu.shape(0)) != rows) {
+          throw std::runtime_error("mean_Eu and var_gu must have length equal to Eu.shape[0]");
+        }
+
+        const std::uint32_t* ei = edges_i.data();
+        const std::uint32_t* ej = edges_j.data();
+        for (std::size_t e = 0; e < num_edges; ++e) {
+          if (static_cast<std::size_t>(ei[e]) >= rows ||
+              static_cast<std::size_t>(ej[e]) >= rows) {
+            throw std::runtime_error("edge index out of range for Eu rows");
+          }
+        }
+
+        py::array_t<double> out_r_obs(static_cast<py::ssize_t>(num_edges));
+        py::array_t<std::uint64_t> out_hist(static_cast<py::ssize_t>(num_bins));
+
+        std::vector<std::uint32_t> perm(groups);
+        std::vector<double> denom_inv(num_edges, 0.0);
+
+        const std::size_t thread_len = brnperm::pooled_null_histogram_thread_buf_len(num_bins);
+        std::vector<std::uint64_t> hist_thread(thread_len, 0ULL);
+
+        brnperm::pooled_null_histogram_bayesian_candidates_fast_into(
+            Eu.data(), mean_Eu.data(), var_gu.data(),
+            rows, groups,
+            edges_i.data(), edges_j.data(), num_edges,
+            K, seed, tail_mode,
+            perm.data(),
+            denom_inv.data(),
+            num_bins,
+            hist_thread.data(),
+            out_hist.mutable_data(),
+            out_r_obs.mutable_data());
+
+        return py::make_tuple(out_r_obs, out_hist);
+      },
+      py::arg("Eu"),
+      py::arg("mean_Eu"),
+      py::arg("var_gu"),
+      py::arg("edges_i"),
+      py::arg("edges_j"),
+      py::arg("K"),
+      py::arg("seed"),
+      py::arg("tail_mode"),
+      py::arg("num_bins") = 2001);
+
+  m.def(
+      "permutation_test_bayesian_candidates_exact",
+      [](py::array_t<double, py::array::c_style | py::array::forcecast> Eu,
+         py::array_t<double, py::array::c_style | py::array::forcecast> mean_Eu,
+         py::array_t<double, py::array::c_style | py::array::forcecast> var_gu,
+         py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> counts,
+         py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> group_offsets,
+         py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> group_samples,
+         py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> edges_i,
+         py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> edges_j,
+         std::uint32_t K,
+         std::uint64_t seed,
+         brnperm::TailMode tail_mode,
+         py::object totals_obj,
+         double prior_mass) {
+        if (Eu.ndim() != 2) {
+          throw std::runtime_error("Eu must be a 2D float64 array (rows x groups)");
+        }
+        if (mean_Eu.ndim() != 1 || var_gu.ndim() != 1) {
+          throw std::runtime_error("mean_Eu and var_gu must be 1D float64 arrays");
+        }
+        if (counts.ndim() != 2) {
+          throw std::runtime_error("counts must be a 2D uint32 array (rows x samples)");
+        }
+        if (group_offsets.ndim() != 1 || group_samples.ndim() != 1) {
+          throw std::runtime_error("group_offsets and group_samples must be 1D uint32 arrays");
+        }
+        if (edges_i.ndim() != 1 || edges_j.ndim() != 1) {
+          throw std::runtime_error("edges_i and edges_j must be 1D uint32 arrays");
+        }
+        if (edges_i.shape(0) != edges_j.shape(0)) {
+          throw std::runtime_error("edges_i and edges_j must have the same length");
+        }
+        if (prior_mass <= 0.0) {
+          throw std::runtime_error("prior_mass must be > 0");
+        }
+
+        const std::size_t rows = static_cast<std::size_t>(counts.shape(0));
+        const std::size_t cols = static_cast<std::size_t>(counts.shape(1));
+
+        if (static_cast<std::size_t>(Eu.shape(0)) != rows) {
+          throw std::runtime_error("Eu.shape[0] must match counts.shape[0]");
+        }
+        if (static_cast<std::size_t>(mean_Eu.shape(0)) != rows ||
+            static_cast<std::size_t>(var_gu.shape(0)) != rows) {
+          throw std::runtime_error("mean_Eu and var_gu must have length equal to counts.shape[0]");
+        }
+
+        const std::size_t off_len = static_cast<std::size_t>(group_offsets.shape(0));
+        if (off_len < 2) {
+          throw std::runtime_error("group_offsets must have length >= 2 (num_groups + 1)");
+        }
+        const std::size_t num_groups = off_len - 1;
+
+        const std::size_t Eu_groups = static_cast<std::size_t>(Eu.shape(1));
+        if (Eu_groups != num_groups) {
+          throw std::runtime_error("Eu.shape[1] must match (len(group_offsets) - 1)");
+        }
+
+        const std::size_t samples_len = static_cast<std::size_t>(group_samples.shape(0));
+
+        const std::uint32_t* offs = group_offsets.data();
+        if (offs[0] != 0U) {
+          throw std::runtime_error("group_offsets[0] must be 0");
+        }
+        for (std::size_t k = 1; k < off_len; ++k) {
+          if (offs[k] < offs[k - 1]) {
+            throw std::runtime_error("group_offsets must be non-decreasing");
+          }
+        }
+        const std::size_t last = static_cast<std::size_t>(offs[num_groups]);
+        if (last != samples_len) {
+          throw std::runtime_error("group_offsets[last] must equal len(group_samples)");
+        }
+
+        const std::uint32_t* gs = group_samples.data();
+        for (std::size_t t = 0; t < samples_len; ++t) {
+          const std::size_t s = static_cast<std::size_t>(gs[t]);
+          if (s >= cols) {
+            throw std::runtime_error("group_samples contains an index out of range for counts columns");
+          }
+        }
+
+        const std::size_t num_edges = static_cast<std::size_t>(edges_i.shape(0));
+        const std::uint32_t* ei = edges_i.data();
+        const std::uint32_t* ej = edges_j.data();
+        for (std::size_t e = 0; e < num_edges; ++e) {
+          if (static_cast<std::size_t>(ei[e]) >= rows ||
+              static_cast<std::size_t>(ej[e]) >= rows) {
+            throw std::runtime_error("edge index out of range for counts rows");
+          }
+        }
+
+        // Totals optional
+        // If None compute totals from counts
+        py::array_t<std::uint64_t> totals_arr;
+        if (totals_obj.is_none()) {
+          totals_arr = py::array_t<std::uint64_t>(static_cast<py::ssize_t>(cols));
+          brnperm::compute_sample_totals_into(
+              counts.data(), rows, cols, totals_arr.mutable_data());
+        } else {
+          totals_arr = totals_obj.cast<py::array_t<std::uint64_t, py::array::c_style | py::array::forcecast>>();
+          if (totals_arr.ndim() != 1) {
+            throw std::runtime_error("totals must be a 1D uint64 array");
+          }
+          if (static_cast<std::size_t>(totals_arr.shape(0)) != cols) {
+            throw std::runtime_error("totals length must match counts.shape[1]");
+          }
+        }
+
+        py::array_t<double> out_r_obs(static_cast<py::ssize_t>(num_edges));
+        py::array_t<std::uint32_t> out_exceed(static_cast<py::ssize_t>(num_edges));
+        py::array_t<double> out_p_values(static_cast<py::ssize_t>(num_edges));
+
+        std::vector<std::uint32_t> perm(num_groups);
+        std::vector<double> denom_inv(num_edges, 0.0);
+        std::vector<double> Eg_covu(num_edges, 0.0);
+        std::vector<double> scratch(brnperm::bayesian_grouped_scratch_len(cols), 0.0);
+
+        brnperm::permutation_test_bayesian_candidates_exact_into(
+            Eu.data(), mean_Eu.data(), var_gu.data(),
+            counts.data(), rows, cols,
+            totals_arr.data(),
+            group_offsets.data(), num_groups, group_samples.data(),
+            prior_mass,
+            edges_i.data(), edges_j.data(), num_edges,
+            K, seed, tail_mode,
+            perm.data(),
+            denom_inv.data(),
+            Eg_covu.data(),
+            scratch.data(),
+            out_r_obs.mutable_data(),
+            out_exceed.mutable_data(),
+            out_p_values.mutable_data());
+
+        return py::make_tuple(out_r_obs, out_exceed, out_p_values);
+      },
+      py::arg("Eu"),
+      py::arg("mean_Eu"),
+      py::arg("var_gu"),
+      py::arg("counts"),
+      py::arg("group_offsets"),
+      py::arg("group_samples"),
+      py::arg("edges_i"),
+      py::arg("edges_j"),
+      py::arg("K"),
+      py::arg("seed"),
+      py::arg("tail_mode"),
+      py::arg("totals") = py::none(),
+      py::arg("prior_mass") = 1.0);
+
+  m.def(
+      "pooled_null_histogram_bayesian_candidates_exact",
+      [](py::array_t<double, py::array::c_style | py::array::forcecast> Eu,
+         py::array_t<double, py::array::c_style | py::array::forcecast> mean_Eu,
+         py::array_t<double, py::array::c_style | py::array::forcecast> var_gu,
+         py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> counts,
+         py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> group_offsets,
+         py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> group_samples,
+         py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> edges_i,
+         py::array_t<std::uint32_t, py::array::c_style | py::array::forcecast> edges_j,
+         std::uint32_t K,
+         std::uint64_t seed,
+         brnperm::TailMode tail_mode,
+         std::uint32_t num_bins,
+         py::object totals_obj,
+         double prior_mass) {
+        if (num_bins == 0) {
+          throw std::runtime_error("num_bins must be > 0");
+        }
+        if (Eu.ndim() != 2) {
+          throw std::runtime_error("Eu must be a 2D float64 array (rows x groups)");
+        }
+        if (mean_Eu.ndim() != 1 || var_gu.ndim() != 1) {
+          throw std::runtime_error("mean_Eu and var_gu must be 1D float64 arrays");
+        }
+        if (counts.ndim() != 2) {
+          throw std::runtime_error("counts must be a 2D uint32 array (rows x samples)");
+        }
+        if (group_offsets.ndim() != 1 || group_samples.ndim() != 1) {
+          throw std::runtime_error("group_offsets and group_samples must be 1D uint32 arrays");
+        }
+        if (edges_i.ndim() != 1 || edges_j.ndim() != 1) {
+          throw std::runtime_error("edges_i and edges_j must be 1D uint32 arrays");
+        }
+        if (edges_i.shape(0) != edges_j.shape(0)) {
+          throw std::runtime_error("edges_i and edges_j must have the same length");
+        }
+        if (prior_mass <= 0.0) {
+          throw std::runtime_error("prior_mass must be > 0");
+        }
+
+        const std::size_t rows = static_cast<std::size_t>(counts.shape(0));
+        const std::size_t cols = static_cast<std::size_t>(counts.shape(1));
+
+        if (static_cast<std::size_t>(Eu.shape(0)) != rows) {
+          throw std::runtime_error("Eu.shape[0] must match counts.shape[0]");
+        }
+        if (static_cast<std::size_t>(mean_Eu.shape(0)) != rows ||
+            static_cast<std::size_t>(var_gu.shape(0)) != rows) {
+          throw std::runtime_error("mean_Eu and var_gu must have length equal to counts.shape[0]");
+        }
+
+        const std::size_t off_len = static_cast<std::size_t>(group_offsets.shape(0));
+        if (off_len < 2) {
+          throw std::runtime_error("group_offsets must have length >= 2 (num_groups + 1)");
+        }
+        const std::size_t num_groups = off_len - 1;
+
+        const std::size_t Eu_groups = static_cast<std::size_t>(Eu.shape(1));
+        if (Eu_groups != num_groups) {
+          throw std::runtime_error("Eu.shape[1] must match (len(group_offsets) - 1)");
+        }
+
+        const std::size_t samples_len = static_cast<std::size_t>(group_samples.shape(0));
+
+        const std::uint32_t* offs = group_offsets.data();
+        if (offs[0] != 0U) {
+          throw std::runtime_error("group_offsets[0] must be 0");
+        }
+        for (std::size_t k = 1; k < off_len; ++k) {
+          if (offs[k] < offs[k - 1]) {
+            throw std::runtime_error("group_offsets must be non-decreasing");
+          }
+        }
+        const std::size_t last = static_cast<std::size_t>(offs[num_groups]);
+        if (last != samples_len) {
+          throw std::runtime_error("group_offsets[last] must equal len(group_samples)");
+        }
+
+        const std::uint32_t* gs = group_samples.data();
+        for (std::size_t t = 0; t < samples_len; ++t) {
+          const std::size_t s = static_cast<std::size_t>(gs[t]);
+          if (s >= cols) {
+            throw std::runtime_error("group_samples contains an index out of range for counts columns");
+          }
+        }
+
+        const std::size_t num_edges = static_cast<std::size_t>(edges_i.shape(0));
+        const std::uint32_t* ei = edges_i.data();
+        const std::uint32_t* ej = edges_j.data();
+        for (std::size_t e = 0; e < num_edges; ++e) {
+          if (static_cast<std::size_t>(ei[e]) >= rows ||
+              static_cast<std::size_t>(ej[e]) >= rows) {
+            throw std::runtime_error("edge index out of range for counts rows");
+          }
+        }
+
+        // Totals optional
+        // If None compute totals from counts
+        py::array_t<std::uint64_t> totals_arr;
+        if (totals_obj.is_none()) {
+          totals_arr = py::array_t<std::uint64_t>(static_cast<py::ssize_t>(cols));
+          brnperm::compute_sample_totals_into(
+              counts.data(), rows, cols, totals_arr.mutable_data());
+        } else {
+          totals_arr = totals_obj.cast<py::array_t<std::uint64_t, py::array::c_style | py::array::forcecast>>();
+          if (totals_arr.ndim() != 1) {
+            throw std::runtime_error("totals must be a 1D uint64 array");
+          }
+          if (static_cast<std::size_t>(totals_arr.shape(0)) != cols) {
+            throw std::runtime_error("totals length must match counts.shape[1]");
+          }
+        }
+
+        py::array_t<double> out_r_obs(static_cast<py::ssize_t>(num_edges));
+        py::array_t<std::uint64_t> out_hist(static_cast<py::ssize_t>(num_bins));
+
+        std::vector<std::uint32_t> perm(num_groups);
+        std::vector<double> denom_inv(num_edges, 0.0);
+        std::vector<double> Eg_covu(num_edges, 0.0);
+        std::vector<double> scratch(brnperm::bayesian_grouped_scratch_len(cols), 0.0);
+
+        const std::size_t thread_len = brnperm::pooled_null_histogram_thread_buf_len(num_bins);
+        std::vector<std::uint64_t> hist_thread(thread_len, 0ULL);
+
+        brnperm::pooled_null_histogram_bayesian_candidates_exact_into(
+            Eu.data(), mean_Eu.data(), var_gu.data(),
+            counts.data(), rows, cols,
+            totals_arr.data(),
+            group_offsets.data(), num_groups, group_samples.data(),
+            prior_mass,
+            edges_i.data(), edges_j.data(), num_edges,
+            K, seed, tail_mode,
+            perm.data(),
+            denom_inv.data(),
+            Eg_covu.data(),
+            scratch.data(),
+            num_bins,
+            hist_thread.data(),
+            out_hist.mutable_data(),
+            out_r_obs.mutable_data());
+
+        return py::make_tuple(out_r_obs, out_hist);
+      },
+      py::arg("Eu"),
+      py::arg("mean_Eu"),
+      py::arg("var_gu"),
+      py::arg("counts"),
+      py::arg("group_offsets"),
+      py::arg("group_samples"),
+      py::arg("edges_i"),
+      py::arg("edges_j"),
+      py::arg("K"),
+      py::arg("seed"),
+      py::arg("tail_mode"),
+      py::arg("num_bins") = 2001,
+      py::arg("totals") = py::none(),
+      py::arg("prior_mass") = 1.0);
+
+  // OpenMP helpers for Python demo script
+  m.def("openmp_info", []() {
+    py::dict d;
+
+#ifdef BRNPERM_HAS_OPENMP
+    d["enabled"] = py::bool_(true);
+
+#ifdef _OPENMP
+    d["openmp_macro"] = py::int_(_OPENMP);
+#else
+    d["openmp_macro"] = py::int_(0);
+#endif
+
+    d["max_threads"] = py::int_(omp_get_max_threads());
+    d["num_procs"] = py::int_(omp_get_num_procs());
+    d["thread_limit"] = py::int_(omp_get_thread_limit());
+    d["dynamic"] = py::bool_(omp_get_dynamic() != 0);
+    d["nested"] = py::bool_(omp_get_nested() != 0);
+#else
+    d["enabled"] = py::bool_(false);
+    d["openmp_macro"] = py::int_(0);
+    d["max_threads"] = py::int_(1);
+    d["num_procs"] = py::int_(1);
+    d["thread_limit"] = py::int_(1);
+    d["dynamic"] = py::bool_(false);
+    d["nested"] = py::bool_(false);
+#endif
+
+    return d;
+  });
+
+  m.def("openmp_set_num_threads", [](int n) {
+#ifdef BRNPERM_HAS_OPENMP
+    if (n <= 0) {
+      throw std::runtime_error("num_threads must be > 0");
+    }
+    omp_set_num_threads(n);
+#else
+    (void)n;
+    throw std::runtime_error("OpenMP is not enabled in this build");
+#endif
+  });
 }

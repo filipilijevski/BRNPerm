@@ -31,7 +31,7 @@ void center_and_normalize_row(const double* x, std::size_t n,
   if (m2 <= 0.0) {
     for (std::size_t k = 0; k < n; ++k) {
       out_z[k] = 0.0;
-    }
+    } 
     return;
   }
 

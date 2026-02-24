@@ -28,7 +28,7 @@ double pooled_null_prob_geq_from_tail_sums(double t,
                                            std::uint64_t total_count) noexcept;
 
 /*
-  compute FDR curve at a set of thresholds t using pooled null distribution:
+  compute FDR curve at a set of thresholds t using pooled null distribution
 */
 void fdr_curve_from_pooled_null_tail_sums_into(
     const double* r_obs,

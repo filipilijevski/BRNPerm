@@ -95,7 +95,7 @@ BRNPERM_FORCE_INLINE float dot_contiguous_f32(const float* a, const float* b,
     acc3 += a[k + 3] * b[k + 3];
   }
 
-  float acc = (acc0 + acc1) + (acc2 + acc3);
+  double acc = (acc0 + acc1) + (acc2 + acc3);
   for (; k < n; ++k) {
     acc += a[k] * b[k];
   }
