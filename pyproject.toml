@@ -13,7 +13,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = {file = "LICENSE"}
 authors = [
-  {name = "Perkins Lab / University of Ottawa"},
+  {name = "Filip Ilijevski"},
 ]
 dependencies = [
   "numpy>=1.26",
@@ -23,3 +23,7 @@ dependencies = [
 cmake.version = ">=3.20"
 build.verbose = true
 wheel.packages = ["python/brnperm"]
+
+[tool.scikit-build.cmake.define]
+BRNPERM_BUILD_TESTS = "OFF"
+BRNPERM_BUILD_BENCH = "OFF"

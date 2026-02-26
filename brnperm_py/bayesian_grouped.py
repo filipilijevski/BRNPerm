@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Optional, Tuple
 
-import numpy as np
+import numpy as np # type: ignore
 
 
 def compute_sample_totals(counts: np.ndarray) -> np.ndarray:

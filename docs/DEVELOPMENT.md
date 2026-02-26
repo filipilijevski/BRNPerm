@@ -89,7 +89,7 @@ ctest --test-dir build
 
 Notes:
 
-* `-DCMAKE_BUILD_TYPE=Release` matters a lot for performance.
+* `-DCMAKE_BUILD_TYPE=Release` matters for performance.
 * You can remove the build directory to force a clean rebuild:
 
   ```bash

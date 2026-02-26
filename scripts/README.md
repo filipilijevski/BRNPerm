@@ -45,22 +45,8 @@ python -m venv .venv
 source .venv/bin/activate
 python -m pip install -U pip
 
-# Build/install the extension (exact command depends on your build system,
-# but these are common patterns):
-python -m pip install -e .
-# or:
-python -m pip install .
-```
-
-Typical workflow (from repo root):
-
-```bash
-python -m venv .venv
-source .venv/bin/activate
-python -m pip install -U pip
-
-# Build/install the extension (exact command depends on your build system,
-# but these are common patterns):
+# Build/install the extension 
+# exact command depends on your build system:
 python -m pip install -e .
 # or:
 python -m pip install .
@@ -456,7 +442,7 @@ These are used only for distribution plots (`--plot-corr-dists` / `--plot-fold-c
   Distribution plots ideally use all pairs, but that can be O(m²).
 
   * `0`: use all pairs
-  * `>0`: sample that many pairs uniformly and **scale** histogram counts to approximate all-pairs
+  * `>0`: sample that many pairs uniformly and scale histogram counts to approximate all-pairs
 
 ### Performance / observability
 

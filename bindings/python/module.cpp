@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <vector>
+#include <algorithm>
 
 #ifdef BRNPERM_HAS_OPENMP
 #include <omp.h>

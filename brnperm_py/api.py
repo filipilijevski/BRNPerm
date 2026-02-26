@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional, Tuple, Union
 
-import numpy as np
+import numpy as np # type: ignore
 
 from .bayesian_grouped import bayesian_grouped_preprocess as _bayes_preprocess
 from .enums import CorrelationMode, NullMode
@@ -101,7 +101,7 @@ def pooled_null_prob_geq_from_histogram(
     """
     h = np.asarray(hist_counts, dtype=np.uint64)
     tail = _hist_tail_sums(h)
-    total_count = int(K) * int(h.shape[0])  # NOTE: this is NOT used by our demo; kept for completeness
+    total_count = int(K) * int(h.shape[0])  # this is NOT used by our demo kept for completeness
     # demo uses fdr_curve_from_pooled_null_histogram instead
     # conservative fallback if used incorrectly
     if total_count <= 0:

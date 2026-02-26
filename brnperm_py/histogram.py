@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from enum import IntEnum
 from typing import Iterable
 
-import numpy as np
+import numpy as np # type: ignore
 
 
 class TailMode(IntEnum):
